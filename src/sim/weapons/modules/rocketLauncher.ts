@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { box, cyl } from "../../environment/geo";
-import { sharedTextures, signTexture } from "../../textures";
+import { sharedTextures, signTexture, stencilMarkingsTexture } from "../../textures";
 import type { WeaponModule } from "../types";
 
 /**
@@ -107,10 +107,26 @@ export const rocketLauncher: WeaponModule = {
     const warnBand = cyl(0.0468, 0.0468, 0.05, yellow, 0, tubeY, 0.235, 22);
     warnBand.rotation.x = Math.PI / 2;
     g.add(warnBand);
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.05), labelMat);
-    label.rotation.x = -Math.PI / 2;
-    label.position.set(0, tubeY + 0.0455, 0.085);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.035), labelMat);
+    label.rotation.y = Math.PI / 2;
+    label.position.set(0.0468, tubeY, 0.065);
     g.add(label);
+    // a few larger red plus stencils on the sides of the exposed tube
+    const stencilTex = ctx.texture("math-stencils", () =>
+      stencilMarkingsTexture(["+", "+", "+", "+"]),
+    );
+    const stencilMat = ctx.own("math-stencils", {
+      map: stencilTex,
+      transparent: true,
+      alphaTest: 0.25,
+      roughness: 0.62,
+      metalness: 0.05,
+      envMapIntensity: 0.3,
+    });
+    const stencilSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.0462, 0.0462, 0.144, 24, 1, true), stencilMat);
+    stencilSleeve.rotation.x = Math.PI / 2;
+    stencilSleeve.position.set(0, tubeY, 0.065);
+    g.add(stencilSleeve);
 
     /* ---------------- warhead ---------------- */
     const warheadGroup = new THREE.Group();

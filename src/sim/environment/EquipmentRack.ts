@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ROOM } from "../config";
 import type { MaterialLibrary } from "./materials";
 import { box, cyl, sign } from "./geo";
+import { plusCircleTexture } from "../textures";
 import type { BoxCollider } from "./types";
 
 export interface RackSlot {
@@ -152,6 +153,23 @@ export class EquipmentRack {
     }
     const binMat = this.mats.plastic("bin", 0x2f3a42, 0.6);
     g.add(box(0.36, 0.2, 0.26, binMat, -0.55, shelfY + 0.12, wallZ - 0.4, { cast: true }));
+
+    // large red plus emblem inside a circle on the empty side of the pegboard
+    const emblemMat = new THREE.MeshStandardMaterial({
+      map: plusCircleTexture(),
+      transparent: true,
+      roughness: 0.62,
+      metalness: 0.05,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    emblemMat.envMapIntensity = 0.3;
+    const emblem = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), emblemMat);
+    emblem.position.set(0.75, 1.95, boardZ - 0.021);
+    emblem.rotation.y = Math.PI;
+    g.add(emblem);
 
     // sign above the rack
     g.add(
