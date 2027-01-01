@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { sharedTextures } from "../textures";
 import type { MuzzleFlashSpec, RaycastHit } from "../weapons/types";
+import { createSaluteProp } from "./SaluteProp";
 
 export type RaycastFn = (origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number) => RaycastHit;
 
@@ -54,6 +55,12 @@ interface Hole {
 
 interface Projectile {
   group: THREE.Group;
+  /** the saluting passenger riding the rocket, facing back at the shooter */
+  figure: THREE.Object3D;
+  saluteArm: THREE.Object3D;
+  head: THREE.Object3D;
+  /** resting height of the figure above the projectile origin */
+  figureRestY: number;
   active: boolean;
   dir: THREE.Vector3;
   speed: number;
@@ -62,6 +69,8 @@ interface Projectile {
   trailColor: number;
   trailTimer: number;
   life: number;
+  /** seconds since launch, drives the salute animation */
+  age: number;
 }
 
 export interface EffectsOptions {
@@ -209,26 +218,62 @@ export class Effects {
     }
 
     /* rocket projectiles ---------------------------------------------- */
+    // A saluting passenger stands on the rocket stage and rides it downrange.
+    // The figure is built facing -Z (the travel direction) and the holder is
+    // turned around, so the salute faces the shooter instead of their back.
     const rocketMat = new THREE.MeshStandardMaterial({ color: 0x6d7550, metalness: 0.4, roughness: 0.6 });
     const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb055, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+    const coreFlameMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const stageY = 0;
+    const figureY = stageY + 0.052;
     for (let i = 0; i < 3; i++) {
       const grp = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.26, 12), rocketMat);
+
+      // rocket stage under the boots
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.043, 0.44, 12), rocketMat);
       body.rotation.x = Math.PI / 2;
+      body.position.set(0, stageY, 0.02);
       grp.add(body);
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 12), rocketMat);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 12), rocketMat);
       nose.rotation.x = -Math.PI / 2;
-      nose.position.z = -0.2;
+      nose.position.set(0, stageY, -0.28);
       grp.add(nose);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 10, 1, true), flameMat);
+      for (let f = 0; f < 3; f++) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.13, 0.16), rocketMat);
+        const a = (f / 3) * Math.PI * 2 + Math.PI / 3;
+        fin.position.set(Math.cos(a) * 0.05, stageY + Math.sin(a) * 0.05, 0.17);
+        fin.rotation.z = a - Math.PI / 2;
+        grp.add(fin);
+      }
+
+      // exhaust
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.34, 10, 1, true), flameMat);
       flame.rotation.x = -Math.PI / 2;
-      flame.position.z = 0.28;
+      flame.position.set(0, stageY, 0.34);
       grp.add(flame);
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.18, 8, 1, true), coreFlameMat);
+      core.rotation.x = -Math.PI / 2;
+      core.position.set(0, stageY, 0.26);
+      grp.add(core);
+
+      // the passenger, turned to face the firing line
+      const prop = createSaluteProp();
+      prop.group.scale.setScalar(1.3); // oversized so the salute reads at 15-22 m
+      const figure = new THREE.Group();
+      figure.position.set(0, figureY, 0);
+      figure.rotation.y = Math.PI;
+      figure.add(prop.group);
+      grp.add(figure);
+
       grp.visible = false;
       grp.frustumCulled = false;
       this.group.add(grp);
       this.projectiles.push({
         group: grp,
+        figure,
+        saluteArm: prop.saluteArm,
+        head: prop.head,
+        figureRestY: figureY,
         active: false,
         dir: new THREE.Vector3(),
         speed: 50,
@@ -237,6 +282,7 @@ export class Effects {
         trailColor: 0x9aa2ab,
         trailTimer: 0,
         life: 0,
+        age: 0,
       });
     }
 
@@ -384,6 +430,11 @@ export class Effects {
     p.trailColor = spec.trailColor;
     p.trailTimer = 0;
     p.life = 6;
+    p.age = 0;
+    p.figure.position.y = p.figureRestY;
+    p.figure.rotation.set(0, Math.PI, 0);
+    p.saluteArm.rotation.set(0, 0, 0);
+    p.head.rotation.set(0, 0, 0);
     p.group.position.copy(position);
     p.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), p.dir);
     p.group.visible = true;
@@ -486,10 +537,18 @@ export class Effects {
       }
       p.group.position.addScaledVector(p.dir, step);
       p.traveled += step;
+      p.age += dt;
+      // the passenger keeps saluting: a little bob, a sway, a wobbling hand
+      const bob = Math.sin(p.age * 7.4);
+      p.figure.position.y += (p.figureRestY + Math.abs(bob) * 0.022 - p.figure.position.y) * Math.min(1, dt * 18);
+      p.figure.rotation.z = Math.sin(p.age * 5.1) * 0.05;
+      p.figure.rotation.x = Math.sin(p.age * 3.3) * 0.035;
+      p.saluteArm.rotation.z = Math.sin(p.age * 9.2) * 0.05;
+      p.head.rotation.y = Math.sin(p.age * 2.2) * 0.16;
       p.trailTimer -= dt;
       if (p.trailTimer <= 0) {
-        p.trailTimer = 0.022;
-        this.smoke(p.group.position.clone().addScaledVector(p.dir, -0.3), p.dir.clone().multiplyScalar(0.2), 0.55, 0xd2cec6);
+        p.trailTimer = 0.03;
+        this.smoke(p.group.position.clone().addScaledVector(p.dir, -0.34), p.dir.clone().multiplyScalar(0.2), 0.55, 0xd2cec6);
       }
       if (p.traveled > p.range || p.life <= 0) this.deactivate(p);
     }
