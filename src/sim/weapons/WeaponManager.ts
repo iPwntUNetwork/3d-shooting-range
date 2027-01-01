@@ -386,8 +386,10 @@ export class WeaponManager {
     }
 
     if (isRocket) {
+      // Slow enough that the (saluting) projectile is actually readable: at
+      // 52 m/s it crossed a 7 m lane in about 0.13 s and was just a blur.
       this.host.launchProjectile(muzzle.clone().addScaledVector(dir, 0.25), dir, {
-        speed: 52,
+        speed: 16,
         range: cfg.rangeMeters,
         trailColor: 0x9aa2ab,
       });
