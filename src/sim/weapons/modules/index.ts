@@ -1,6 +1,9 @@
 import type { WeaponModule } from "../types";
 import { desertEagle } from "./desertEagle";
 import { akRifle } from "./akRifle";
+import { breacher12 } from "./breacher12";
+import { compactSmg } from "./compactSmg";
+import { longbowSniper } from "./longbowSniper";
 import { rocketLauncher } from "./rocketLauncher";
 
 /**
@@ -8,6 +11,13 @@ import { rocketLauncher } from "./rocketLauncher";
  * simulator: registering them is a one line call, exactly the same as any
  * weapon you add later. The range itself ships with an empty weapon system.
  */
-export const builtInWeapons: WeaponModule[] = [desertEagle, akRifle, rocketLauncher];
+export const builtInWeapons: WeaponModule[] = [
+  desertEagle,
+  akRifle,
+  breacher12,
+  compactSmg,
+  longbowSniper,
+  rocketLauncher,
+];
 
-export { desertEagle, akRifle, rocketLauncher };
+export { desertEagle, akRifle, breacher12, compactSmg, longbowSniper, rocketLauncher };

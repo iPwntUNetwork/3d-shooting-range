@@ -244,6 +244,28 @@ export class AudioManager {
         this.thump(t, 118 * p, 40, 0.2, 0.55 * vol);
         break;
       }
+      case "shotgun": {
+        // heavy low boom with a long tail - 12 gauge is mostly noise
+        this.burst(t, 0.14, 0.6 * vol, 2400 * p, 380 * p, 0.7);
+        this.burst(t, 0.5, 0.5 * vol, 900 * p, 90, 0.45, "lowpass", 1);
+        this.thump(t, 96 * p, 30, 0.3, 0.72 * vol, 0.85);
+        this.thump(t + 0.02, 62, 24, 0.34, 0.4 * vol, 0.6);
+        break;
+      }
+      case "smg": {
+        // snappier and thinner than the rifle, so the auto burst reads fast
+        this.burst(t, 0.048, 0.42 * vol, 3400 * p, 780 * p, 1);
+        this.burst(t, 0.15, 0.28 * vol, 1000 * p, 180, 0.6, "lowpass", 0.55);
+        this.thump(t, 165 * p, 70, 0.075, 0.3 * vol, 0.3);
+        break;
+      }
+      case "sniper": {
+        // sharp crack, then the long tail rolling back off the trap
+        this.burst(t, 0.045, 0.62 * vol, 5400 * p, 1300 * p, 1.15);
+        this.burst(t, 0.85, 0.4 * vol, 1500 * p, 60, 0.38, "lowpass", 1.35);
+        this.thump(t, 78, 26, 0.32, 0.5 * vol, 0.7);
+        break;
+      }
       case "rocket": {
         const sample = this.samples.get("rocket");
         if (sample) {

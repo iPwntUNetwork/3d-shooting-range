@@ -29,7 +29,7 @@ export interface WeaponMetadata {
   /** globally unique id, lower-kebab-case, e.g. "desert-eagle-50" */
   id: string;
   name: string;
-  category: "handgun" | "rifle" | "launcher" | "other";
+  category: "handgun" | "rifle" | "shotgun" | "smg" | "launcher" | "other";
   caliber: string;
   /** semantic version of the weapon module */
   version: string;
