@@ -514,6 +514,15 @@ export function Overlay({
           </div>
         </div>
         <div className="flex items-center gap-1.5">
+          {typeof window !== "undefined" && window.parent !== window && (
+            <button
+              className={chip}
+              onClick={() => window.parent.postMessage("u2n-exit-range", "*")}
+              aria-label="Back to Burn City"
+            >
+              ← Exit
+            </button>
+          )}
           <button className={chip} onClick={() => sim?.toggleMute()} aria-label="Toggle sound">
             <SoundIcon muted={state.muted} />
           </button>
