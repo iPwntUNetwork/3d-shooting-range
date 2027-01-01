@@ -1,7 +1,9 @@
 /**
- * Procedural audio: every sound in the facility is synthesised at runtime with
- * the Web Audio API, so the simulator ships no audio assets.
+ * The rocket launcher fires the recorded sample in src/sfx; every other
+ * facility sound is synthesised at runtime with the Web Audio API.
  */
+const ROCKET_LAUNCH_URL = new URL("../../sfx/nieeeeeeen.mp3", import.meta.url).href;
+
 export class AudioManager {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -10,6 +12,8 @@ export class AudioManager {
   private muted = false;
   private motor: { osc: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
   private motorOn = false;
+  private samples = new Map<string, AudioBuffer>();
+  private sampleLoads = new Map<string, Promise<AudioBuffer | null>>();
 
   get isMuted(): boolean {
     return this.muted;
@@ -41,6 +45,7 @@ export class AudioManager {
     this.noise = this.makeNoise(ctx, 2.2);
     if (ctx.state === "suspended") await ctx.resume();
     this.startMotor(ctx);
+    void this.loadSample("rocket", ROCKET_LAUNCH_URL);
   }
 
   setMuted(muted: boolean): void {
@@ -49,6 +54,50 @@ export class AudioManager {
   }
 
   /* ------------------------------------------------------------------ */
+
+  /** Fetch and decode a recorded sample once, ready for Web Audio playback. */
+  private loadSample(id: string, url: string): Promise<AudioBuffer | null> {
+    const ready = this.samples.get(id);
+    if (ready) return Promise.resolve(ready);
+    const pending = this.sampleLoads.get(id);
+    if (pending) return pending;
+    const ctx = this.ctx;
+    if (!ctx) return Promise.resolve(null);
+    const promise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        if (this.ctx !== ctx) return null; // disposed before decode completed
+        this.samples.set(id, buf);
+        return buf;
+      } catch {
+        return null;
+      }
+    })();
+    this.sampleLoads.set(id, promise);
+    return promise;
+  }
+
+  /** Play a decoded sample through the range master bus and room reverb. */
+  private playSample(buf: AudioBuffer, t0: number, vol: number, pitch: number, send = 0.8): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = Math.max(0.25, pitch);
+    const g = ctx.createGain();
+    g.gain.value = Math.max(0, Math.min(2, vol));
+    src.connect(g);
+    g.connect(this.master);
+    if (send > 0 && this.reverb) {
+      const s = ctx.createGain();
+      s.gain.value = send;
+      g.connect(s);
+      s.connect(this.reverb);
+    }
+    src.start(t0);
+  }
 
   private makeNoise(ctx: AudioContext, seconds: number): AudioBuffer {
     const len = Math.floor(ctx.sampleRate * seconds);
@@ -169,6 +218,13 @@ export class AudioManager {
 
   /* ------------------------------------------------------------------ */
 
+  /** Fallback used only if the recorded rocket sample cannot be decoded. */
+  private rocketSynth(t: number, vol: number, p: number): void {
+    this.burst(t, 0.16, 0.5 * vol, 3200 * p, 600 * p, 0.7);
+    this.burst(t, 1.05, 0.42 * vol, 1500 * p, 110, 0.5, "lowpass", 1.1);
+    this.thump(t, 78, 26, 0.5, 0.62 * vol, 0.8);
+  }
+
   play(id: string, opts: { volume?: number; pitch?: number; position?: { x: number; y: number; z: number } } = {}): void {
     if (!this.ctx || !this.master || this.muted) return;
     const vol = opts.volume ?? 1;
@@ -189,9 +245,25 @@ export class AudioManager {
         break;
       }
       case "rocket": {
-        this.burst(t, 0.16, 0.5 * vol, 3200 * p, 600 * p, 0.7);
-        this.burst(t, 1.05, 0.42 * vol, 1500 * p, 110, 0.5, "lowpass", 1.1);
-        this.thump(t, 78, 26, 0.5, 0.62 * vol, 0.8);
+        const sample = this.samples.get("rocket");
+        if (sample) {
+          this.playSample(sample, t, vol, p, 0.8);
+          break;
+        }
+        // Still decoding on first launch: play as soon as ready.
+        // Fall back to the synth only if decoding fails.
+        const ctx = this.ctx;
+        const pending = this.sampleLoads.get("rocket");
+        if (pending) {
+          void pending.then((buf) => {
+            if (this.ctx !== ctx || this.muted) return;
+            const start = Math.max(this.ctx!.currentTime + 0.001, t);
+            if (buf) this.playSample(buf, start, vol, p, 0.7);
+            else this.rocketSynth(start, vol, p);
+          });
+        } else {
+          this.rocketSynth(t, vol, p);
+        }
         break;
       }
       case "dry": {
@@ -233,5 +305,7 @@ export class AudioManager {
     this.ctx?.close();
     this.ctx = null;
     this.master = null;
+    this.samples.clear();
+    this.sampleLoads.clear();
   }
 }
