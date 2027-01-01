@@ -65,23 +65,65 @@ function cylinderGeometry(rTop: number, rBot: number, h: number, seg = 12): THRE
   return geo;
 }
 
+/**
+ * Small procedural camouflage swatch: olive base with darker and lighter
+ * blotches. 64x64, wrapped and repeated, so the uniform never looks like a
+ * flat green fill even up close. Returns null if a 2D canvas is unavailable.
+ */
+function camoTexture(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#4c5a3c";
+  ctx.fillRect(0, 0, 64, 64);
+  const blobs: [string, number][] = [
+    ["#39472c", 10],
+    ["#5f6d47", 9],
+    ["#2f3a27", 7],
+    ["#6b7350", 4],
+  ];
+  for (const [color, count] of blobs) {
+    ctx.fillStyle = color;
+    for (let i = 0; i < count; i++) {
+      const x = Math.random() * 64;
+      const y = Math.random() * 64;
+      const rx = 3 + Math.random() * 7;
+      const ry = 2 + Math.random() * 5;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, Math.random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2.2, 2.2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 let materialCache: Record<string, THREE.MeshStandardMaterial> | null = null;
 
 function materials(): Record<string, THREE.MeshStandardMaterial> {
   if (materialCache) return materialCache;
-  const make = (color: number, roughness: number, metalness = 0, emissive = 0x000000) => {
-    const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive });
+  const camo = camoTexture();
+  const make = (color: number, roughness: number, metalness = 0, map: THREE.Texture | null = null) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
     m.envMapIntensity = 0.8;
     return m;
   };
   materialCache = {
     skin: make(0xd8a37f, 0.72),
-    shirt: make(0xe7ecf3, 0.86),
-    trousers: make(0x27304a, 0.9),
-    cap: make(0x1b2740, 0.72),
-    boots: make(0x15171c, 0.55, 0.1),
-    belt: make(0xc2a24a, 0.42, 0.65),
-    glove: make(0xf5f7fb, 0.68),
+    // camo is unmarked field dress: olive base, no insignia of any kind
+    shirt: make(0xffffff, 0.88, 0, camo),
+    trousers: make(0xc6cdb4, 0.92, 0, camo),
+    cap: make(0xf2f5e6, 0.8, 0, camo),
+    boots: make(0x2a251c, 0.6, 0.05),
+    belt: make(0x3a422f, 0.78),
+    buckle: make(0x9c8145, 0.4, 0.6),
+    glove: make(0xeef0e4, 0.7),
     eye: make(0x14161a, 0.4),
     skinShade: make(0xc08c69, 0.75),
   };
@@ -136,7 +178,7 @@ export function createSaluteProp(): SaluteProp {
   group.add(part(boxGeometry(0.3, 0.075, 0.155), M.shirt, 0, 0.618, 0));
   // belt + a hint of a buckle
   group.add(part(boxGeometry(0.24, 0.038, 0.156), M.belt, 0, 0.372, 0));
-  group.add(part(boxGeometry(0.05, 0.03, 0.02), M.belt, 0, 0.372, -0.083));
+  group.add(part(boxGeometry(0.05, 0.03, 0.02), M.buckle, 0, 0.372, -0.083));
   // collar
   group.add(part(boxGeometry(0.13, 0.03, 0.13), M.shirt, 0, 0.648, 0));
 
