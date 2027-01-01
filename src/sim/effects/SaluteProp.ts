@@ -21,6 +21,12 @@ export interface SaluteProp {
   saluteArm: THREE.Group;
   /** head, for a subtle nod */
   head: THREE.Group;
+  /**
+   * Warm light bouncing off the uniform - the rocket flame under his boots
+   * lighting him up. Materials are shared between pooled props, so this tints
+   * every instance; only one projectile is ever visible at a time.
+   */
+  setGlow(intensity: number, color?: number): void;
 }
 
 /* -------------------------------------------------------------------- */
@@ -130,6 +136,12 @@ function materials(): Record<string, THREE.MeshStandardMaterial> {
   return materialCache;
 }
 
+/** every body material on the figure (the eyes stay dark) */
+function glowMaterials(): THREE.MeshStandardMaterial[] {
+  const M = materials();
+  return [M.shirt, M.trousers, M.cap, M.belt, M.buckle, M.glove, M.skin, M.skinShade];
+}
+
 /* -------------------------------------------------------------------- */
 /* helpers                                                               */
 /* -------------------------------------------------------------------- */
@@ -236,5 +248,16 @@ export function createSaluteProp(): SaluteProp {
     }
   });
 
-  return { group, saluteArm, head };
+  return {
+    group,
+    saluteArm,
+    head,
+    setGlow(intensity: number, color = 0xff7a1e) {
+      const k = Math.max(0, intensity);
+      for (const m of glowMaterials()) {
+        m.emissive.setHex(color);
+        m.emissiveIntensity = k;
+      }
+    },
+  };
 }
