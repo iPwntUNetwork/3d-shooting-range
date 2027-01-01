@@ -25,7 +25,22 @@ export class Lane {
   colliders: BoxCollider[] = [];
 
   presetIndex = 0;
+  /** false once a rocket has blown the paper target apart */
+  targetDestroyed = false;
   private carrier: THREE.Group;
+  private targetParts: THREE.Object3D[] = [];
+  /** original raycast handlers, parked while the target is destroyed */
+  private raycastBackup = new Map<THREE.Object3D, THREE.Object3D["raycast"]>();
+  private paper!: THREE.Mesh;
+  private readonly paperSize = new THREE.Vector2(ROOM.target.width, ROOM.target.height);
+  private scraps: {
+    mesh: THREE.Mesh;
+    vel: THREE.Vector3;
+    spin: THREE.Vector3;
+    life: number;
+    maxLife: number;
+    size: number;
+  }[] = [];
   private carrierZ: number;
   private targetZ: number;
   private sway = 0;
@@ -47,6 +62,7 @@ export class Lane {
     this.buildRail();
     this.carrier = this.buildCarrier();
     this.group.add(this.carrier);
+    this.buildScraps();
     this.buildLaneSign();
     this.buildStallEquipment();
     this.buildControlStation();
@@ -261,9 +277,13 @@ export class Lane {
     c.add(paper);
 
     // backing foam so holes read as holes
-    c.add(box(tw - 0.02, th - 0.02, 0.002, this.mats.plastic("target-core", 0x191a1b, 0.95), 0, paperTop - th / 2, -0.006));
+    const core = box(tw - 0.02, th - 0.02, 0.002, this.mats.plastic("target-core", 0x191a1b, 0.95), 0, paperTop - th / 2, -0.006);
+    c.add(core);
 
     this.targetSurfaces.push(paper, backer);
+    this.targetParts = [paper, backer, core];
+    this.paper = paper;
+    this.paperSize.set(tw, th);
     return c;
   }
 
@@ -389,12 +409,107 @@ export class Lane {
   /* behaviour                                                         */
   /* ---------------------------------------------------------------- */
 
+  /* ---------------------------------------------------------------- */
+  /* target destruction                                                */
+  /* ---------------------------------------------------------------- */
+
+  private buildScraps(): void {
+    const mat = this.mats.paperTarget();
+    for (let i = 0; i < 22; i++) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.scraps.push({ mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, maxLife: 1, size: 0.1 });
+    }
+  }
+
+  /** does this object (or a parent) belong to the lane's paper target? */
+  ownsTargetSurface(object: THREE.Object3D | null): boolean {
+    let o: THREE.Object3D | null = object;
+    while (o) {
+      if (this.targetSurfaces.includes(o)) return true;
+      o = o.parent;
+    }
+    return false;
+  }
+
+  /**
+   * Blow the paper target apart: the paper, backer and core vanish and the
+   * sheet is replaced by scraps flung downrange. Returns false if the target
+   * was already destroyed.
+   */
+  destroyTarget(): boolean {
+    if (this.targetDestroyed) return false;
+    this.targetDestroyed = true;
+    for (const part of this.targetParts) {
+      part.visible = false;
+      // three's raycaster ignores visibility, so park the handlers - shots
+      // should sail through the empty carrier to the trap, not hit paper that
+      // is no longer there.
+      this.raycastBackup.set(part, part.raycast);
+      part.raycast = () => {};
+    }
+
+    const origin = new THREE.Vector3();
+    this.paper.getWorldPosition(origin);
+    const facing = new THREE.Vector3();
+    this.paper.getWorldDirection(facing); // +Z, i.e. toward the firing line
+    const downrange = facing.clone().negate();
+    const right = new THREE.Vector3(1, 0, 0);
+    const up = new THREE.Vector3(0, 1, 0);
+    const halfW = this.paperSize.x / 2;
+    const halfH = this.paperSize.y / 2;
+
+    for (const scrap of this.scraps) {
+      const offset = new THREE.Vector3(
+        (Math.random() * 2 - 1) * halfW,
+        (Math.random() * 2 - 1) * halfH,
+        (Math.random() - 0.5) * 0.01,
+      );
+      scrap.mesh.position.copy(origin).add(offset);
+      scrap.mesh.quaternion.copy(this.paper.getWorldQuaternion(new THREE.Quaternion()));
+      scrap.mesh.rotation.z += Math.random() * Math.PI * 2;
+
+      scrap.vel
+        .copy(downrange)
+        .multiplyScalar(1.1 + Math.random() * 2.6)
+        .addScaledVector(right, (Math.random() - 0.5) * 1.8)
+        .addScaledVector(up, (Math.random() - 0.2) * 1.4);
+      scrap.spin.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+      scrap.maxLife = 1.5 + Math.random() * 1.3;
+      scrap.life = scrap.maxLife;
+      scrap.size = 0.05 + Math.random() * 0.13;
+      scrap.mesh.scale.setScalar(scrap.size);
+      scrap.mesh.visible = true;
+    }
+    return true;
+  }
+
+  /** mount a fresh paper target (called when the carrier moves) */
+  restoreTarget(): void {
+    if (this.targetDestroyed) {
+      this.targetDestroyed = false;
+      for (const part of this.targetParts) {
+        part.visible = true;
+        const original = this.raycastBackup.get(part);
+        if (original) part.raycast = original;
+      }
+      this.raycastBackup.clear();
+    }
+    for (const scrap of this.scraps) {
+      scrap.life = 0;
+      scrap.mesh.visible = false;
+    }
+  }
+
   get distance(): number {
     return -this.targetZ;
   }
 
   /** move the carrier to the next preset distance */
   advanceTarget(direction = 1): void {
+    this.restoreTarget();
     const n = ROOM.targetPresets.length;
     this.presetIndex = (this.presetIndex + direction + n) % n;
     this.targetZ = -ROOM.targetPresets[this.presetIndex];
@@ -425,6 +540,23 @@ export class Lane {
       this.sway = Math.max(0, this.sway - dt * 0.25);
     }
     this.carrier.position.z = this.carrierZ;
+
+    // paper scraps from a destroyed target
+    for (const scrap of this.scraps) {
+      if (scrap.life <= 0) continue;
+      scrap.life -= dt;
+      if (scrap.life <= 0) {
+        scrap.mesh.visible = false;
+        continue;
+      }
+      scrap.vel.y -= 6.2 * dt;
+      scrap.vel.multiplyScalar(Math.max(0, 1 - 1.15 * dt));
+      scrap.mesh.position.addScaledVector(scrap.vel, dt);
+      scrap.mesh.rotation.x += scrap.spin.x * dt;
+      scrap.mesh.rotation.y += scrap.spin.y * dt;
+      scrap.mesh.rotation.z += scrap.spin.z * dt;
+      scrap.mesh.scale.setScalar(scrap.size * Math.min(1, (scrap.life / scrap.maxLife) * 2.5));
+    }
     // subtle pendulum motion, only visible while running
     this.carrier.rotation.x = Math.sin(performance.now() * 0.004 + this.index) * this.sway;
   }

@@ -27,6 +27,15 @@ interface FlashItem {
   base: number;
 }
 
+interface Spark {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
 interface ConeFlash {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
@@ -76,8 +85,8 @@ interface Projectile {
 export interface EffectsOptions {
   raycast: RaycastFn;
   onShake?: (amount: number) => void;
-  /** called when a projectile detonates (used for the report) */
-  onDetonate?: (point: THREE.Vector3) => void;
+  /** called when a projectile detonates: the report, plus whatever it hit */
+  onDetonate?: (point: THREE.Vector3, object: THREE.Object3D | null) => void;
 }
 
 /**
@@ -97,6 +106,7 @@ export class Effects {
   private holes: Hole[] = [];
   private holeCursor = 0;
   private projectiles: Projectile[] = [];
+  private sparks: Spark[] = [];
   private flashLight: THREE.PointLight;
   private flashLightLife = 0;
   private readonly maxHoles = 110;
@@ -215,6 +225,23 @@ export class Effects {
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = true;
       this.holes.push({ mesh, parent: this.group });
+    }
+
+    /* sparks (rocket blast) -------------------------------------------- */
+    for (let i = 0; i < 26; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex.flash,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        opacity: 0,
+        color: 0xffc06a,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      sprite.frustumCulled = false;
+      this.group.add(sprite);
+      this.sparks.push({ sprite, mat, vel: new THREE.Vector3(), life: 0, maxLife: 1, size: 0.05 });
     }
 
     /* rocket projectiles ---------------------------------------------- */
@@ -518,6 +545,22 @@ export class Effects {
         }
       }
     }
+    /* sparks */
+    for (const s of this.sparks) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.sprite.visible = false;
+        s.mat.opacity = 0;
+        continue;
+      }
+      const k = s.life / s.maxLife;
+      s.vel.y -= 9.81 * dt;
+      s.vel.multiplyScalar(Math.max(0, 1 - 1.4 * dt));
+      s.sprite.position.addScaledVector(s.vel, dt);
+      s.sprite.scale.setScalar(s.size * (0.6 + k * 0.8));
+      s.mat.opacity = Math.min(1, k * 1.8);
+    }
     /* muzzle light decay */
     if (this.flashLightLife > 0) {
       this.flashLightLife -= dt;
@@ -531,7 +574,7 @@ export class Effects {
       const step = p.speed * dt;
       const hit = this.opts.raycast(p.group.position, p.dir, step + 0.05);
       if (hit.object && hit.distance <= step + 0.02) {
-        this.detonate(hit.point, hit.normal);
+        this.detonate(hit.point, hit.normal, hit.object);
         this.deactivate(p);
         continue;
       }
@@ -559,36 +602,68 @@ export class Effects {
     p.group.visible = false;
   }
 
-  detonate(point: THREE.Vector3, normal: THREE.Vector3): void {
-    this.muzzleFlash({ position: point, direction: normal, scale: 2.4, color: 0xffd6a0, light: 5 });
-    this.smoke(point, normal, 1.9, 0xb9b4ab);
-    for (let i = 0; i < 5; i++) {
-      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.1, Math.random() - 0.5).normalize();
-      this.smoke(point.clone().addScaledVector(dir, 0.18), dir, 1.25, 0xa9a49c);
+  /** spray of hot sparks, used by the rocket blast */
+  private sparkBurst(position: THREE.Vector3, normal: THREE.Vector3, count: number, power: number): void {
+    for (let i = 0; i < count; i++) {
+      const s = this.sparks.find((x) => x.life <= 0);
+      if (!s) return;
+      s.sprite.position.copy(position);
+      const dir = new THREE.Vector3(
+        (Math.random() - 0.5) * 2,
+        Math.random() * 1.4,
+        (Math.random() - 0.5) * 2,
+      )
+        .normalize()
+        .addScaledVector(normal, 0.75)
+        .normalize();
+      s.vel.copy(dir).multiplyScalar(power * (0.35 + Math.random() * 0.9));
+      s.maxLife = 0.32 + Math.random() * 0.65;
+      s.life = s.maxLife;
+      s.size = 0.035 + Math.random() * 0.07;
+      s.mat.opacity = 1;
+      s.mat.color.setHex(Math.random() < 0.35 ? 0xfff0c0 : 0xffb457);
+      s.sprite.scale.setScalar(s.size);
+      s.sprite.visible = true;
     }
+  }
+
+  detonate(point: THREE.Vector3, normal: THREE.Vector3, object: THREE.Object3D | null = null): void {
+    // fireball core + light
+    this.muzzleFlash({ position: point, direction: normal, scale: 3.4, color: 0xffd6a0, light: 11 });
+    this.sparkBurst(point, normal, 22, 7.5);
+
+    // rolling fire, then the smoke cloud on top of it
+    this.smoke(point, normal, 2.4, 0xff9636);
+    this.smoke(point, normal, 2.4, 0xffb95c);
+    this.smoke(point, normal, 2.8, 0x9c968c);
+    for (let i = 0; i < 8; i++) {
+      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.1, Math.random() - 0.5).normalize();
+      this.smoke(point.clone().addScaledVector(dir, 0.2), dir, 1.5, i % 3 === 0 ? 0x8f8a80 : 0xb0aaa0);
+    }
+
     // shock ring
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffe0b8, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffe0b8, transparent: true, opacity: 0.62, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.16, 24), ringMat);
     ring.position.copy(point).addScaledVector(normal, 0.06);
     ring.lookAt(point.clone().add(normal));
     this.group.add(ring);
     const start = performance.now();
     const expand = () => {
-      const t = (performance.now() - start) / 320;
+      const t = (performance.now() - start) / 420;
       if (t >= 1) {
         this.group.remove(ring);
         ringMat.dispose();
         ring.geometry.dispose();
         return;
       }
-      const s = 1 + t * 9;
-      ring.scale.setScalar(s);
-      ringMat.opacity = 0.5 * (1 - t);
+      const sc = 1 + t * 13;
+      ring.scale.setScalar(sc);
+      ringMat.opacity = 0.62 * (1 - t);
       requestAnimationFrame(expand);
     };
     expand();
-    this.opts.onShake?.(0.16);
-    this.opts.onDetonate?.(point);
+    this.opts.onShake?.(0.34);
+    this.opts.onDetonate?.(point, object);
   }
 
   /** remove every visible effect (used when resetting the range) */
