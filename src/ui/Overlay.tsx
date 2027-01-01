@@ -47,6 +47,33 @@ function WeaponIcon({ kind, className }: { kind: string; className?: string }) {
       </svg>
     );
   }
+  if (kind === "shotgun") {
+    return (
+      <svg viewBox="0 0 64 28" className={className} fill="currentColor" aria-hidden>
+        <rect x="4" y="13" width="16" height="6" rx="1" />
+        <polygon points="4,13 1,15 1,18 4,19" />
+        <rect x="20" y="9" width="30" height="5" rx="1" />
+        <rect x="20" y="16" width="24" height="4" rx="1" />
+        <rect x="28" y="15" width="12" height="6" rx="1" />
+        <rect x="50" y="9" width="10" height="4" />
+        <rect x="18" y="20" width="4" height="6" />
+        <rect x="25" y="20" width="3" height="5" />
+      </svg>
+    );
+  }
+  if (kind === "smg") {
+    return (
+      <svg viewBox="0 0 64 28" className={className} fill="currentColor" aria-hidden>
+        <rect x="10" y="9" width="24" height="8" rx="1" />
+        <rect x="34" y="11" width="20" height="4" />
+        <rect x="52" y="10" width="5" height="6" />
+        <polygon points="16,17 22,17 20,27 14,27" />
+        <rect x="26" y="17" width="7" height="8" rx="1" />
+        <rect x="38" y="17" width="3" height="5" />
+        <rect x="44" y="6" width="10" height="3" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 64 28" className={className} fill="currentColor" aria-hidden>
       <rect x="8" y="11" width="46" height="6" rx="2" />
@@ -361,7 +388,7 @@ function HelpPanel({ state, onClose }: { state: UiState; onClose: () => void }) 
               <li><b className="text-neutral-100">Drag</b> — look around (Q turns slowly)</li>
               <li><b className="text-neutral-100">E</b> — use the highlighted object</li>
               <li><b className="text-neutral-100">Space / F / Left click</b> — release the trigger</li>
-              <li><b className="text-neutral-100">R</b> — reload · <b className="text-neutral-100">1 – 3</b> — select a weapon at the rack</li>
+              <li><b className="text-neutral-100">R</b> — reload · <b className="text-neutral-100">1 – 6</b> — select a weapon at the rack</li>
               <li><b className="text-neutral-100">Wheel</b> — camera distance · <b className="text-neutral-100">M</b> — mute</li>
             </ul>
           </section>

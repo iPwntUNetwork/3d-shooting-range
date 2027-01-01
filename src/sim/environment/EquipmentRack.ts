@@ -73,8 +73,8 @@ export class EquipmentRack {
     const railZ = boardZ - 0.07;
     g.add(box(rackW - 0.2, 0.055, 0.05, steel, 0, railY + 0.18, railZ, { cast: true }));
 
-    const slotCount = 5;
-    const spacing = 0.5;
+    const slotCount = 6;
+    const spacing = 0.46;
     const quat = uprightBasis();
     for (let i = 0; i < slotCount; i++) {
       const x = (i - (slotCount - 1) / 2) * spacing;
