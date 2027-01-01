@@ -233,8 +233,15 @@ export class Simulator {
     this.effects = new Effects({
       raycast: (o, d, m) => this.raycastBullet(o, d, m),
       onShake: (a) => this.addShake(a),
-      onDetonate: () => {
+      onDetonate: (_point, object) => {
         this.audio.play("detonate", { volume: 0.95 });
+        // a rocket that lands on a paper target takes the whole thing out
+        if (!object) return;
+        const lane = this.lanes.find((l) => l.ownsTargetSurface(object));
+        if (lane?.destroyTarget()) {
+          this.setMessage(`Lane ${lane.index + 1}: target destroyed`);
+          this.emitState();
+        }
       },
     });
     this.scene.add(this.effects.group);
