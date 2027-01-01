@@ -37,7 +37,10 @@ function devEntryAlias() {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile(), devEntryAlias()],
-  server: { host: "0.0.0.0", allowedHosts: true },
+  // Opt-in only: ARENA_PREVIEW=1 npm run dev binds to every interface and
+  // accepts any Host header (needed for tunneled preview URLs). Off by default
+  // so a dev server on a public box stays on localhost and host-checked.
+  server: process.env.ARENA_PREVIEW ? { host: "0.0.0.0", allowedHosts: true } : undefined,
   build: {
     rollupOptions: {
       input: path.resolve(__dirname, "app.html"),
