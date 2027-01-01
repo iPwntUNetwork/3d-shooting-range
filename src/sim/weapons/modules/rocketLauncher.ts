@@ -10,17 +10,17 @@ import type { WeaponModule } from "../types";
 export const rocketLauncher: WeaponModule = {
   metadata: {
     id: "rpg-style-launcher",
-    name: "Rocket Launcher (Prop)",
+    name: "Exploding Hitler Launcher",
     category: "launcher",
     caliber: "85 mm training",
-    version: "1.1.0",
+    version: "1.2.0",
     author: "Ironwood Armory",
     description: "Recoilless shoulder launcher, inert training configuration. Simulated launch only.",
     tags: ["launcher", "prop", "single-shot"],
   },
 
   config: {
-    displayName: "Rocket Launcher (Prop)",
+    displayName: "Exploding Hitler Launcher",
     fireMode: "single",
     fireRateRpm: 28,
     magazineCapacity: 1,
