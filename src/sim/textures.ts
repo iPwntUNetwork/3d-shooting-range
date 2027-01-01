@@ -558,6 +558,59 @@ export function floorTextTexture(text: string, color = "#e9e6dd"): THREE.CanvasT
   return t;
 }
 
+/** small stenciled markings (transparent background) for wrapping around a tube */
+export function stencilMarkingsTexture(marks: string[], color = "#d3201c"): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const { c, ctx } = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+  const slots: [number, number][] = [
+    [512, 70], [512, 195], [512, 320], [512, 445],
+  ];
+  ctx.fillStyle = color;
+  ctx.font = "800 200px 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let i = 0; i < marks.length; i++) {
+    const [x, y] = slots[i % slots.length];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(marks[i], 0, 0, 230);
+    ctx.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** big red plus inside a circle (transparent background) */
+export function plusCircleTexture(color = "#d3201c"): THREE.CanvasTexture {
+  const size = 512;
+  const { c, ctx } = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.strokeStyle = color;
+  ctx.lineCap = "round";
+  ctx.lineWidth = 34;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 196, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 46;
+  ctx.beginPath();
+  ctx.moveTo(cx - 118, cy);
+  ctx.lineTo(cx + 118, cy);
+  ctx.moveTo(cx, cy - 118);
+  ctx.lineTo(cx, cy + 118);
+  ctx.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 /** small backlit LED readout for the target control station */
 export function ledTexture(text: string): THREE.CanvasTexture {
   const { c, ctx } = makeCanvas(256, 96);

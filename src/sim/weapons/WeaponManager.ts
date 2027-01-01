@@ -446,6 +446,10 @@ export class WeaponManager {
           bumpScale: opts.bumpScale ?? 0.01,
           emissive: opts.emissive ?? 0x000000,
           emissiveIntensity: opts.emissiveIntensity ?? 0,
+          transparent: opts.transparent ?? false,
+          alphaTest: opts.alphaTest ?? 0,
+          depthWrite: opts.depthWrite ?? true,
+          side: opts.side ?? THREE.FrontSide,
         });
         m.envMapIntensity = opts.envMapIntensity ?? 0.9;
         matCache.set(key, m);

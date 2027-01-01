@@ -88,6 +88,10 @@ export interface WeaponMaterialOpts {
   emissive?: THREE.ColorRepresentation;
   emissiveIntensity?: number;
   envMapIntensity?: number;
+  transparent?: boolean;
+  alphaTest?: number;
+  depthWrite?: boolean;
+  side?: THREE.Side;
 }
 
 /** read-only snapshot handed to module animation hooks every frame */
