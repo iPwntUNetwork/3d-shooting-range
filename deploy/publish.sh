@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 #
-# Build the simulator and publish the single file artifact.
+# One command deploy: install dependencies, build, and put the single file
+# build where the web server can serve it.
 #
-#   ./deploy/publish.sh                       # build only, artifact left in dist/
-#   ./deploy/publish.sh /var/www/simu-public  # build, then install <dir>/index.html
+#   ./deploy/publish.sh                 # -> ./index.html  (repo root is the web root)
+#   ./deploy/publish.sh /some/webroot   # -> /some/webroot/index.html
 #
-# The build is one self contained file (no external assets), so it can be
-# served from any subdirectory - e.g. https://games.aetherkey.pro/simu/ - with
-# no base path or rewrite rules needed.
+# The build is one self contained file (all JS, CSS and the rocket sample
+# inlined), so it works from any directory, including a subpath such as
+# https://games.aetherkey.pro/simu/ - no base path, no rewrite rules.
 #
-# The script refuses to publish back into the checkout: that is what used to
-# overwrite index.html with the build output and break `npm run build`.
+# `index.html` is generated and gitignored; the source entry is `app.html`, so
+# publishing can never overwrite the file the build needs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET="${1:-}"
+TARGET="${1:-$ROOT}"
 
 cd "$ROOT"
 
@@ -24,26 +25,18 @@ npm ci
 echo "==> building"
 npm run build
 
-ARTIFACT="$ROOT/dist/index.html"
-if [[ ! -f "$ARTIFACT" ]]; then
-  echo "build finished but $ARTIFACT is missing" >&2
+ARTIFACT="$(ls "$ROOT"/dist/app.html "$ROOT"/dist/index.html 2>/dev/null | head -1 || true)"
+if [[ -z "$ARTIFACT" ]]; then
+  echo "build finished but no dist/*.html was produced" >&2
   exit 1
-fi
-
-if [[ -z "$TARGET" ]]; then
-  echo "==> built $ARTIFACT ($(du -h "$ARTIFACT" | cut -f1))"
-  echo "    pass a directory to install it: ./deploy/publish.sh /var/www/simu-public"
-  exit 0
 fi
 
 mkdir -p "$TARGET"
-TARGET_ABS="$(cd "$TARGET" && pwd)"
+install -m 0644 "$ARTIFACT" "$TARGET/index.html"
 
-if [[ "$TARGET_ABS" == "$ROOT" ]]; then
-  echo "refusing to publish into the source checkout ($ROOT)." >&2
-  echo "point nginx at dist/ instead, or publish to a separate directory." >&2
-  exit 1
+echo "==> published $TARGET/index.html ($(du -h "$ARTIFACT" | cut -f1))"
+if [[ "$(cd "$TARGET" && pwd)" == "$ROOT" ]]; then
+  echo "    served straight from this directory, entry point app.html stays untouched"
+else
+  echo "    point your web server at $TARGET"
 fi
-
-install -m 0644 "$ARTIFACT" "$TARGET_ABS/index.html"
-echo "==> published $TARGET_ABS/index.html ($(du -h "$ARTIFACT" | cut -f1))"

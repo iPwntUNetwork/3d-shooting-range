@@ -1,76 +1,47 @@
 # Deploying the range
 
-`npm run build` produces **one self-contained file**: `dist/index.html` (~880 kB,
-all JS, CSS and the rocket sample inlined). There are no external assets, so it
-works from any path — including a subdirectory such as
-<https://games.aetherkey.pro/simu/> — with no `base` setting or rewrite rules.
+**The repository directory is the web root. `index.html` is the whole app.**
 
-Two supported layouts. Pick one and stick to it: the problem to avoid is having
-the *build output* and the *source entry* fight over the same filename.
+`index.html` is a single self-contained file — all JS, CSS and the rocket sample
+inlined, 880 kB, no external assets, no runtime dependencies. Any static server
+serving this directory works: nginx, Apache, Caddy, `python3 -m http.server`,
+GitHub Pages, a USB stick. No config, no rewrite rules, no build step on the
+server, and it works from a subpath such as `/simu/` because everything is in
+that one file.
 
-## A. Serve `dist/` (recommended when the checkout is the docroot)
-
-`/var/www/html/simu` stays the checkout, and nginx serves its `dist/`
-subdirectory:
-
-```
-/var/www/html/simu        git checkout (src/, package.json, .git/)
-/var/www/html/simu/dist   build output (ignored by git)
-```
-
-Use [`nginx-simu.conf`](./nginx-simu.conf):
-
-```nginx
-location = /simu { return 301 /simu/; }
-
-location /simu/ {
-    alias /var/www/html/simu/dist/;
-    index index.html;
-}
-```
-
-Then deploying is just:
+## Deploying
 
 ```bash
 cd /var/www/html/simu
 git pull
-./deploy/publish.sh            # npm ci + npm run build, artifact in dist/
 ```
 
-A bonus: only `dist/` is web reachable, so `src/`, `node_modules/`, `.git/` and
-`package.json` stop being downloadable.
+That's it. `index.html` is committed, so a pull updates the live site — no
+node, no `npm`, no nginx changes on the server.
 
-## B. Publish to a separate directory
+## After changing the source
 
-Keep the checkout out of the web root entirely and copy the artifact in:
-
-```
-/opt/simu-src             git checkout
-/var/www/html/simu        public directory (only index.html in it)
-```
+`app.html` is the Vite entry. `index.html` is generated from it and is safe to
+overwrite, which is why the two have different names (they used to be the same
+file, and the build kept destroying the entry).
 
 ```bash
-cd /opt/simu-src
-git pull
-./deploy/publish.sh /var/www/html/simu
+./deploy/publish.sh      # npm ci + npm run build, then writes ./index.html
+git add index.html && git commit -m "Rebuild" && git push
 ```
 
-The script refuses to publish into its own checkout, because that overwrites
-`index.html` with the build and the next `npm run build` fails with
-`Could not resolve entry module "index.html"`.
+Publish somewhere else instead if you keep the checkout out of the web root:
+
+```bash
+./deploy/publish.sh /var/www/html/simu
+```
 
 ## Local development
 
 ```bash
 npm ci
-npm run dev      # http://localhost:5173, entry is the source index.html
+npm run dev      # http://localhost:5173  (answers / with app.html)
 ```
 
-`npm run build` writes to `dist/`; `node_modules/` and `dist/` are ignored by
-git, so a build never shows up as a change.
-
-## Publishing from CI instead
-
-If you would rather not build on the server, a GitHub Actions job can run
-`npm ci && npm run build` and deploy `dist/` over SSH/rsync to
-`/var/www/html/simu/dist/`. Not wired up yet — ask and it can be added.
+`node_modules/` and `dist/` are ignored by git. `index.html` is committed but
+never edited by hand.
