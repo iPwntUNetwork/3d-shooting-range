@@ -143,6 +143,8 @@ export interface RaycastHit {
   normal: THREE.Vector3;
   object: THREE.Object3D | null;
   distance: number;
+  /** surface UV of the impact when the host can supply one (paper targets) */
+  uv?: THREE.Vector2 | null;
 }
 
 export interface MuzzleFlashSpec {
@@ -171,6 +173,8 @@ export interface WeaponHost {
   playSound(soundId: string, opts?: { volume?: number; pitch?: number; position?: THREE.Vector3 }): void;
   /** weapon state changed: ammo, reload, selection, attachment */
   notify(): void;
+  /** one trigger pull fully resolved, all pellets accounted for */
+  shotResolved?(): void;
 }
 
 export interface RocketSpec {

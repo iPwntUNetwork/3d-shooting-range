@@ -16,6 +16,9 @@ const fallbackState: UiState = {
   ammo: 0,
   capacity: 0,
   reloading: false,
+  qual: null,
+  qualResult: null,
+  qualBest: null,
 };
 
 const noopSubscribe = () => () => undefined;
