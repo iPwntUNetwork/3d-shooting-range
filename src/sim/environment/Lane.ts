@@ -507,6 +507,11 @@ export class Lane {
     return -this.targetZ;
   }
 
+  /** the paper itself, or null once a rocket has shredded it */
+  get paperMesh(): THREE.Mesh | null {
+    return this.targetDestroyed ? null : this.paper;
+  }
+
   /** move the carrier to the next preset distance */
   advanceTarget(direction = 1): void {
     this.restoreTarget();

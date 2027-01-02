@@ -12,6 +12,14 @@ import { AudioManager } from "./audio/AudioManager";
 import { WeaponManager } from "./weapons/WeaponManager";
 import { builtInWeapons } from "./weapons/modules";
 import type { RaycastHit, WeaponHost } from "./weapons/types";
+import { Scoreboard } from "./environment/Scoreboard";
+import {
+  QUAL_SHOTS,
+  QualificationCourse,
+  scoreAtUV,
+  type QualResult,
+  type QualShotRecord,
+} from "./scoring/Qualification";
 
 export type WeaponPlace = "rack" | "bench" | "hand";
 
@@ -26,6 +34,27 @@ export interface UiWeapon {
   reloading: boolean;
   place: WeaponPlace;
   version: string;
+}
+
+/** live state of a qualification string, for the HUD */
+export interface UiQual {
+  phase: "running" | "finished";
+  laneIndex: number;
+  distance: number;
+  shots: number;
+  max: number;
+  score: number;
+  hits: number;
+  /** points of the most recent round, null when it missed */
+  last: number | null;
+}
+
+export interface UiQualBest {
+  score: number;
+  badge: string;
+  colour: string;
+  distance: number;
+  groupMm: number;
 }
 
 export interface UiState {
@@ -43,6 +72,19 @@ export interface UiState {
   ammo: number;
   capacity: number;
   reloading: boolean;
+  qual: UiQual | null;
+  qualResult: QualResult | null;
+  qualBest: UiQualBest | null;
+}
+
+/** ring colour: the deeper the ring, the warmer the payout */
+function scoreColour(shot: QualShotRecord): number {
+  if (shot.head) return 0x7ee0a3;
+  if (shot.points >= 10) return 0xffd166;
+  if (shot.points >= 9) return 0xffb545;
+  if (shot.points >= 8) return 0xe8a33c;
+  if (shot.points >= 7) return 0xc98a3a;
+  return 0x8b9198;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -109,6 +151,14 @@ export class Simulator {
   private weaponSlot = new Map<string, number>();
   private benchWeapons = new Map<number, string>();
   private message: string | null = null;
+  /* ---------------- qualification ---------------- */
+  private qual = new QualificationCourse();
+  private qualResult: QualResult | null = null;
+  private qualBest: UiQualBest | null = null;
+  /** best round of the pull in flight (shotgun pellets compete) */
+  private pendingQual: QualShotRecord | null = null;
+  private pendingQualAt: THREE.Vector3 | null = null;
+  private scoreboard: Scoreboard | null = null;
   private messageUntil = 0;
   private scanTimer = 0;
 
@@ -133,6 +183,9 @@ export class Simulator {
     ammo: 0,
     capacity: 0,
     reloading: false,
+    qual: null,
+    qualResult: null,
+    qualBest: null,
   };
   private listeners = new Set<() => void>();
   private raycaster = new THREE.Raycaster();
@@ -141,6 +194,7 @@ export class Simulator {
   private qualitySettled = false;
 
   constructor(private container: HTMLElement) {
+    this.loadBest();
     this.touchMode =
       typeof window !== "undefined" &&
       (window.matchMedia?.("(pointer: coarse)").matches || "ontouchstart" in window);
@@ -209,6 +263,10 @@ export class Simulator {
     this.rack = new EquipmentRack(this.mats);
     this.scene.add(this.rack.group);
 
+    /* scoreboard on the firing line ----------------------------------- */
+    this.scoreboard = new Scoreboard(this.mats);
+    this.scene.add(this.scoreboard.group);
+
     /* character ------------------------------------------------------ */
     this.character = new Character(this.mats);
     this.character.place(this.pos.x, this.pos.z, this.yaw);
@@ -239,7 +297,13 @@ export class Simulator {
         if (!object) return;
         const lane = this.lanes.find((l) => l.ownsTargetSurface(object));
         if (lane?.destroyTarget()) {
-          this.setMessage(`Lane ${lane.index + 1}: target destroyed`);
+          // shredding the paper voids a string that was running on that lane
+          if (this.qual.phase === "running" && this.qual.laneIndex === lane.index) {
+            this.abortQualification();
+            this.setMessage(`Lane ${lane.index + 1}: target destroyed — string void`);
+          } else {
+            this.setMessage(`Lane ${lane.index + 1}: target destroyed`);
+          }
           this.emitState();
         }
       },
@@ -349,7 +413,9 @@ export class Simulator {
       impact: (hit, dir, radius) => {
         this.effects.impact(hit, dir, radius);
         this.audio.play("impact", { volume: 0.55, position: hit.point });
+        this.noteQualImpact(hit);
       },
+      shotResolved: () => this.commitQualShot(),
       launchProjectile: (p, d, spec) => this.effects.launchProjectile(p, d, spec),
       shake: (amount) => this.addShake(amount),
       playSound: (id, opts) => this.audio.play(id, opts),
@@ -366,7 +432,13 @@ export class Simulator {
       const normal = h.face
         ? h.face.normal.clone().transformDirection(h.object.matrixWorld)
         : direction.clone().negate();
-      return { point: h.point.clone(), normal, object: h.object, distance: h.distance };
+      return {
+        point: h.point.clone(),
+        normal,
+        object: h.object,
+        distance: h.distance,
+        uv: h.uv ? h.uv.clone() : null,
+      };
     }
     return {
       point: origin.clone().addScaledVector(direction, maxDistance),
@@ -599,6 +671,21 @@ export class Simulator {
       ammo: active?.ammo ?? 0,
       capacity: active?.config.magazineCapacity ?? 0,
       reloading: active?.reloading ?? false,
+      qual:
+        this.qual.phase === "idle"
+          ? null
+          : {
+              phase: this.qual.phase === "running" ? "running" : "finished",
+              laneIndex: this.qual.laneIndex,
+              distance: this.qual.distance,
+              shots: this.qual.shots.length,
+              max: QUAL_SHOTS,
+              score: this.qual.score,
+              hits: this.qual.hits,
+              last: this.qual.shots.length ? (this.qual.shots[this.qual.shots.length - 1]?.points ?? null) : null,
+            },
+      qualResult: this.qualResult,
+      qualBest: this.qualBest,
     };
     this.listeners.forEach((fn) => fn());
   }
@@ -721,6 +808,138 @@ export class Simulator {
     this.camZoom = clamp(this.camZoom + Math.sign(e.deltaY) * 0.06, 0.72, 1.35);
   };
 
+  /* ================================================================== */
+  /* qualification                                                      */
+  /* ================================================================== */
+
+  /** start a ten round string on the lane the player is standing behind */
+  startQualification = (): void => {
+    if (!this.ready) return;
+    if (this.qual.phase === "running") {
+      this.abortQualification();
+      return;
+    }
+    const inst = this.heldId ? this.weapons?.get(this.heldId) : null;
+    if (!inst) {
+      this.setMessage("Pick up a weapon first — E at the rack");
+      this.emitState();
+      return;
+    }
+
+    let laneIndex = 0;
+    let bestD = Infinity;
+    this.lanes.forEach((lane, i) => {
+      const d = Math.abs(lane.centerX - this.pos.x);
+      if (d < bestD) {
+        bestD = d;
+        laneIndex = i;
+      }
+    });
+    const lane = this.lanes[laneIndex];
+
+    // a rocket may have shredded the paper since the last string
+    lane.restoreTarget();
+    this.qualResult = null;
+    this.pendingQual = null;
+    this.pendingQualAt = null;
+    this.qual.start(laneIndex, lane.distance, performance.now());
+    this.scoreboard?.drawRunning(0, 0, lane.distance);
+    this.setMessage(`Qualification · lane ${laneIndex + 1} · ${lane.distance.toFixed(1)} m · ${QUAL_SHOTS} rounds`);
+    this.emitState();
+  };
+
+  abortQualification = (): void => {
+    if (this.qual.phase !== "running") return;
+    this.qual.abort();
+    this.pendingQual = null;
+    this.pendingQualAt = null;
+    this.scoreboard?.drawIdle();
+    this.setMessage("Qualification aborted");
+    this.emitState();
+  };
+
+  dismissQualResult = (): void => {
+    if (!this.qualResult) return;
+    this.qualResult = null;
+    this.qual.abort();
+    this.scoreboard?.drawIdle();
+    this.emitState();
+  };
+
+  /** every bullet hole passes through here before the pull is committed */
+  private noteQualImpact(hit: RaycastHit): void {
+    if (this.qual.phase !== "running") return;
+    const lane = this.lanes[this.qual.laneIndex];
+    if (!lane || !hit.object || hit.object !== lane.paperMesh || !hit.uv) return;
+
+    const shot = scoreAtUV(hit.uv.x, hit.uv.y, ROOM.target.width, ROOM.target.height);
+    // a shotgun pull is one round on the scorecard: best pellet wins
+    if (!this.pendingQual || shot.points > this.pendingQual.points) {
+      this.pendingQual = shot;
+      this.pendingQualAt = hit.point.clone();
+    }
+    this.effects.popAt(hit.point, scoreColour(shot), shot.points >= 9 ? 0.2 : 0.13);
+  }
+
+  /** one trigger pull resolved: bank it, or count it as a miss */
+  private commitQualShot(): void {
+    if (this.qual.phase !== "running") return;
+    const shot = this.pendingQual;
+    const at = this.pendingQualAt;
+    this.pendingQual = null;
+    this.pendingQualAt = null;
+
+    const finished = this.qual.record(shot, performance.now());
+
+    if (shot && at) {
+      const big = shot.points >= 9 || shot.head;
+      this.effects.floatScore(at, shot.head ? "HEAD" : `${shot.points}`, scoreColour(shot), big ? 1.2 : 1);
+    }
+    this.scoreboard?.drawRunning(this.qual.shots.length, this.qual.score, this.qual.distance);
+
+    if (finished) this.finishQualification();
+    else this.emitState();
+  }
+
+  private finishQualification(): void {
+    const result = this.qual.result();
+    this.qualResult = result;
+    this.saveBest(result);
+    this.scoreboard?.drawResult(result);
+    this.setMessage(`${result.badge.name} — ${result.score}/100 · ${result.hits}/${result.shots} on paper`);
+
+    // hand the card to the host game when the range is embedded
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "u2n-qual-result", ...result }, "*");
+    }
+    this.emitState();
+  }
+
+  private loadBest(): void {
+    try {
+      const raw = typeof localStorage !== "undefined" ? localStorage.getItem("ironwood.qual.best") : null;
+      this.qualBest = raw ? (JSON.parse(raw) as UiQualBest) : null;
+    } catch {
+      this.qualBest = null;
+    }
+  }
+
+  private saveBest(result: QualResult): void {
+    if (this.qualBest && result.score <= this.qualBest.score) return;
+    this.qualBest = {
+      score: result.score,
+      badge: result.badge.name,
+      colour: result.badge.colour,
+      distance: result.distance,
+      groupMm: result.groupMm,
+    };
+    try {
+      localStorage.setItem("ironwood.qual.best", JSON.stringify(this.qualBest));
+    } catch {
+      /* private mode / storage full: the card still shows this session */
+    }
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "Tab") e.preventDefault();
     if (e.repeat) return;
@@ -738,6 +957,12 @@ export class Simulator {
         break;
       case "KeyM":
         this.toggleMute();
+        break;
+      case "KeyQ":
+        this.startQualification();
+        break;
+      case "Escape":
+        this.dismissQualResult();
         break;
       case "ShiftLeft":
       case "ShiftRight":

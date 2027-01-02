@@ -390,10 +390,33 @@ export function hazardTexture(): THREE.CanvasTexture {
 /* paper target                                                        */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Printed geometry of the silhouette target, in texture pixels.
+ *
+ * `targetTexture()` draws with these numbers and `scoring/Qualification.ts`
+ * scores with them, so the ring the player sees and the ring we pay out for are
+ * always the same ring. Canvas Y runs down from the top edge.
+ */
+export const TARGET_ART = {
+  texW: 512,
+  texH: 1024,
+  /** centre of the ring stack */
+  ringX: 256,
+  ringY: 610,
+  /** circle radii outwards: inside the first is the 10 band, then 9..6, and
+   *  the paper beyond the last circle is a 5 */
+  ringRadii: [86, 128, 170, 212, 254] as const,
+  ringWidths: [5, 4, 4, 4, 4] as const,
+  /** head ring, worth a full 10 */
+  headX: 256,
+  headY: 250,
+  headR: 46,
+} as const;
+
 /** silhouette paper target: printed rings and a dark humanoid silhouette */
 export function targetTexture(): THREE.CanvasTexture {
-  const w = 512;
-  const h = 1024;
+  const w = TARGET_ART.texW;
+  const h = TARGET_ART.texH;
   const { c, ctx } = makeCanvas(w, h);
   const rnd = rng(63);
 
@@ -407,7 +430,7 @@ export function targetTexture(): THREE.CanvasTexture {
   grain(ctx, 256, w, h, 4, 0.2);
 
   // silhouette path (head + shoulders + torso)
-  const cx = w / 2;
+  const cx = TARGET_ART.ringX;
   const drawSilhouette = () => {
     ctx.beginPath();
     ctx.arc(cx, 250, 78, Math.PI, 0); // cranium
@@ -431,14 +454,12 @@ export function targetTexture(): THREE.CanvasTexture {
   ctx.stroke();
 
   // rings
-  const centreY = 610;
-  const rings: [number, string, number][] = [
-    [86, "#2e3236", 5],
-    [128, "#2e3236", 4],
-    [170, "#2e3236", 4],
-    [212, "#2e3236", 4],
-    [254, "#2e3236", 4],
-  ];
+  const centreY = TARGET_ART.ringY;
+  const rings: [number, string, number][] = TARGET_ART.ringRadii.map((r, i) => [
+    r,
+    "#2e3236",
+    TARGET_ART.ringWidths[i],
+  ]);
   ctx.save();
   // clip rings to the silhouette
   drawSilhouette();
@@ -452,14 +473,14 @@ export function targetTexture(): THREE.CanvasTexture {
   }
   // inner bright centre
   ctx.beginPath();
-  ctx.arc(cx, centreY, 86, 0, Math.PI * 2);
+  ctx.arc(cx, centreY, TARGET_ART.ringRadii[0], 0, Math.PI * 2);
   ctx.fillStyle = "rgba(233,228,214,0.75)";
   ctx.fill();
   ctx.restore();
 
   // head ring hint
   ctx.beginPath();
-  ctx.arc(cx, 250, 46, 0, Math.PI * 2);
+  ctx.arc(TARGET_ART.headX, TARGET_ART.headY, TARGET_ART.headR, 0, Math.PI * 2);
   ctx.strokeStyle = "#2e3236";
   ctx.lineWidth = 4;
   ctx.stroke();

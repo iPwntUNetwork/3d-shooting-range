@@ -44,6 +44,16 @@ interface Spark {
   size: number;
 }
 
+interface FloatScore {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  life: number;
+  maxLife: number;
+  rise: number;
+  drift: THREE.Vector3;
+  base: number;
+}
+
 interface ConeFlash {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
@@ -120,6 +130,9 @@ export class Effects {
   private projectiles: Projectile[] = [];
   private sparks: Spark[] = [];
   private glows: Glow[] = [];
+  private floats: FloatScore[] = [];
+  /** cached score labels, keyed by text + colour */
+  private labelTextures = new Map<string, THREE.Texture>();
   private flashLight: THREE.PointLight;
   private flashLightLife = 0;
   private readonly maxHoles = 110;
@@ -272,6 +285,31 @@ export class Effects {
       sprite.frustumCulled = false;
       this.group.add(sprite);
       this.sparks.push({ sprite, mat, vel: new THREE.Vector3(), life: 0, maxLife: 1, size: 0.05 });
+    }
+
+    /* floating score labels ------------------------------------------- */
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.SpriteMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        opacity: 0,
+        toneMapped: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      sprite.frustumCulled = false;
+      sprite.renderOrder = 20;
+      this.group.add(sprite);
+      this.floats.push({
+        sprite,
+        mat,
+        life: 0,
+        maxLife: 1.1,
+        rise: 0.5,
+        drift: new THREE.Vector3(),
+        base: 0.13,
+      });
     }
 
     /* rocket projectiles ---------------------------------------------- */
@@ -470,6 +508,68 @@ export class Effects {
     c.bounces = 0;
   }
 
+  /**
+   * Score label that floats up off a hit and fades - the "+10" pop that makes
+   * a paper target feel like it is paying out.
+   */
+  floatScore(position: THREE.Vector3, text: string, color: number, size = 1): void {
+    const f = this.floats.find((x) => x.life <= 0) ?? this.floats[0];
+    const tex = this.labelTexture(text, color);
+    f.mat.map = tex;
+    f.mat.color.set(0xffffff);
+    f.mat.opacity = 0;
+    f.mat.needsUpdate = true;
+    f.sprite.position.copy(position);
+    f.sprite.position.y += 0.04;
+    f.sprite.scale.setScalar(f.base * size);
+    f.sprite.visible = true;
+    f.life = f.maxLife;
+    f.drift.set((Math.random() - 0.5) * 0.08, 0, (Math.random() - 0.5) * 0.08);
+    f.base = 0.13 * size;
+  }
+
+  /** bright splat of light at a hit point, colour keyed to the ring */
+  popAt(position: THREE.Vector3, color: number, scale = 0.16): void {
+    const flash = this.flashes.find((f) => f.life <= 0);
+    if (!flash) return;
+    flash.mat.color.setHex(color);
+    flash.mat.opacity = 0.9;
+    flash.sprite.position.copy(position);
+    flash.sprite.position.z += 0.01;
+    flash.sprite.scale.setScalar(scale);
+    flash.sprite.visible = true;
+    flash.life = 0.16;
+    flash.maxLife = 0.16;
+    flash.base = scale;
+  }
+
+  /** cached canvas label, so popping "10" a hundred times builds one texture */
+  private labelTexture(text: string, color: number): THREE.Texture {
+    const key = `${text}|${color}`;
+    const hit = this.labelTextures.get(key);
+    if (hit) return hit;
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("2D canvas unavailable");
+    ctx.clearRect(0, 0, 256, 128);
+    const hex = `#${color.toString(16).padStart(6, "0")}`;
+    ctx.font = "700 92px 'Helvetica Neue', Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = "rgba(4,6,8,0.82)";
+    ctx.strokeText(text, 128, 66, 236);
+    ctx.fillStyle = hex;
+    ctx.fillText(text, 128, 66, 236);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this.labelTextures.set(key, t);
+    return t;
+  }
+
   impact(hit: RaycastHit, direction: THREE.Vector3, holeRadius: number): void {
     if (hit.object) this.addHole(hit, Math.max(0.006, holeRadius * 2.2));
     // small dust puff kicked back off the surface
@@ -624,6 +724,24 @@ export class Effects {
       s.sprite.position.addScaledVector(s.vel, dt);
       s.sprite.scale.setScalar(s.size * (0.6 + k * 0.8));
       s.mat.opacity = Math.min(1, k * 1.8);
+    }
+
+    /* floating score labels */
+    for (const f of this.floats) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      const k = Math.max(0, f.life / f.maxLife);
+      if (f.life <= 0) {
+        f.sprite.visible = false;
+        f.mat.opacity = 0;
+        continue;
+      }
+      const age = 1 - k; // 0 at spawn, 1 when gone
+      f.sprite.position.y += f.rise * dt * (1 - age * 0.55);
+      f.sprite.position.addScaledVector(f.drift, dt);
+      // fade in fast, hold, then fade out
+      f.mat.opacity = Math.min(1, age * 6) * Math.min(1, k * 2.4);
+      f.sprite.scale.setScalar(f.base * (0.82 + age * 0.35));
     }
     /* muzzle light decay */
     if (this.flashLightLife > 0) {

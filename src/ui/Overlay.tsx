@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Simulator, UiState, UiWeapon } from "@/sim/Simulator";
+import type { Simulator, UiQual, UiQualBest, UiState, UiWeapon } from "@/sim/Simulator";
+import type { QualResult } from "@/sim/scoring/Qualification";
 
 const AMBER = "#d8a324";
 
@@ -390,6 +391,10 @@ function HelpPanel({ state, onClose }: { state: UiState; onClose: () => void }) 
               <li><b className="text-neutral-100">Space / F / Left click</b> — release the trigger</li>
               <li><b className="text-neutral-100">R</b> — reload · <b className="text-neutral-100">1 – 6</b> — select a weapon at the rack</li>
               <li><b className="text-neutral-100">Wheel</b> — camera distance · <b className="text-neutral-100">M</b> — mute</li>
+              <li>
+                <b className="text-neutral-100">Q</b> — start or abort a qualification string (10 rounds, ring scored) ·{" "}
+                <b className="text-neutral-100">Esc</b> — close the card
+              </li>
             </ul>
           </section>
           <section className="rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
@@ -448,8 +453,9 @@ weaponManager.remove("my-weapon");`}
         </section>
 
         <p className="mt-4 text-[11px] leading-relaxed text-neutral-500">
-          This simulator is an environment study: there is no scoring, no missions and no progression. Bullet holes,
-          recoil and target travel are simulated for realism only.
+          Qualification strings are the only scored activity: ten rounds on one lane, paid out on the rings printed on
+          the paper, with the result card and the firing line scoreboard. Everything else — bullet holes, recoil, target
+          travel — is still simulated for realism only.
         </p>
       </div>
     </div>
@@ -471,6 +477,162 @@ function ErrorScreen({ message }: { message: string }) {
       <code className="max-w-md overflow-hidden text-ellipsis rounded-lg border border-white/10 bg-black/60 px-3 py-2 text-[11px] text-neutral-500">
         {message}
       </code>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* qualification                                                       */
+/* ------------------------------------------------------------------ */
+
+const BAND_ORDER = [10, 9, 8, 7, 6, 5] as const;
+
+/** slim standing scoreboard shown while a string is running */
+function QualStrip({ qual }: { qual: UiQual }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-[3.2rem] z-10 flex justify-center px-3">
+      <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-black/62 px-3 py-1.5 backdrop-blur-md sm:gap-3">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: AMBER }}>
+          Qual · L{qual.laneIndex + 1} · {qual.distance.toFixed(1)} m
+        </span>
+        <span className="flex items-center gap-[3px]">
+          {Array.from({ length: qual.max }).map((_, i) => (
+            <span
+              key={i}
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ background: i < qual.shots ? AMBER : "rgba(255,255,255,0.16)" }}
+            />
+          ))}
+        </span>
+        <span className="text-[11px] font-semibold tabular-nums text-neutral-100">
+          {qual.score}
+          <span className="font-medium text-neutral-500">/100</span>
+        </span>
+        <span className="hidden text-[10px] font-medium uppercase tracking-[0.14em] text-neutral-500 sm:inline">
+          {qual.shots}/{qual.max} rounds
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** the card you get when the string is over */
+function QualCard({
+  result,
+  best,
+  sim,
+}: {
+  result: QualResult;
+  best: UiQualBest | null;
+  sim: Simulator | null;
+}) {
+  const isBest = best !== null && best.score === result.score;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-4 py-6">
+      <div className="pointer-events-auto w-full max-w-[22rem] overflow-hidden rounded-2xl border border-white/12 bg-[#0a0d10]/95 shadow-[0_24px_70px_rgba(0,0,0,0.65)] backdrop-blur-md">
+        <div className="flex items-center justify-between border-b border-white/8 px-4 py-2.5">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-400">
+            Qualification · L{result.laneIndex + 1} · {result.distance.toFixed(1)} m
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: AMBER }}>
+            {result.shots} rounds
+          </span>
+        </div>
+
+        <div className="px-4 pt-3.5 text-center">
+          <div className="flex items-end justify-center gap-1">
+            <span className="text-5xl font-semibold tabular-nums leading-none" style={{ color: result.badge.colour }}>
+              {result.score}
+            </span>
+            <span className="pb-1 text-sm font-medium text-neutral-500">/ 100</span>
+          </div>
+          <div className="mt-1.5 text-[13px] font-bold uppercase tracking-[0.24em]" style={{ color: result.badge.colour }}>
+            {result.badge.name}
+          </div>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-neutral-500">{result.badge.blurb}</p>
+          {isBest && (
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: "#7ee0a3" }}>
+              New personal best
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-6 gap-1 px-4">
+          {BAND_ORDER.map((band) => {
+            const count = result.bands[band] ?? 0;
+            return (
+              <div
+                key={band}
+                className="rounded-lg border border-white/8 bg-white/[0.02] py-1.5 text-center"
+                style={{ opacity: count ? 1 : 0.35 }}
+              >
+                <div className="text-[13px] font-semibold tabular-nums text-neutral-100">{count}</div>
+                <div className="text-[9px] font-semibold uppercase tracking-[0.1em] text-neutral-500">{band}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        <dl className="mt-3 space-y-1 px-4 text-[11.5px]">
+          <div className="flex items-center justify-between">
+            <dt className="text-neutral-500">On paper</dt>
+            <dd className="font-medium tabular-nums text-neutral-200">
+              {result.hits}/{result.shots} · {Math.round(result.accuracy * 100)}%
+            </dd>
+          </div>
+          <div className="flex items-center justify-between">
+            <dt className="text-neutral-500">Group spread</dt>
+            <dd className="font-medium tabular-nums text-neutral-200">
+              {result.hits > 1 ? `${result.groupMm.toFixed(0)} mm` : "—"}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between">
+            <dt className="text-neutral-500">Mean radius</dt>
+            <dd className="font-medium tabular-nums text-neutral-200">
+              {result.hits > 1 ? `${result.meanMm.toFixed(0)} mm` : "—"}
+            </dd>
+          </div>
+          {result.headshots > 0 && (
+            <div className="flex items-center justify-between">
+              <dt className="text-neutral-500">Head hits</dt>
+              <dd className="font-medium tabular-nums" style={{ color: "#7ee0a3" }}>
+                {result.headshots}
+              </dd>
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <dt className="text-neutral-500">String time</dt>
+            <dd className="font-medium tabular-nums text-neutral-200">{result.durationSec.toFixed(1)} s</dd>
+          </div>
+          {best && (
+            <div className="flex items-center justify-between border-t border-white/8 pt-1">
+              <dt className="text-neutral-500">Personal best</dt>
+              <dd className="font-medium tabular-nums text-neutral-300">
+                {best.score} · {best.badge}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        <div className="mt-3 flex gap-2 border-t border-white/8 p-3">
+          <button
+            className="flex-1 rounded-xl border px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] transition active:scale-[0.98]"
+            style={{ borderColor: "rgba(255,181,69,0.45)", color: AMBER, background: "rgba(255,181,69,0.10)" }}
+            onClick={() => {
+              sim?.dismissQualResult();
+              sim?.startQualification();
+            }}
+          >
+            Shoot again (Q)
+          </button>
+          <button
+            className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-300 transition active:scale-[0.98] hover:bg-white/[0.06]"
+            onClick={() => sim?.dismissQualResult()}
+          >
+            Done
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -514,6 +676,19 @@ export function Overlay({
           </div>
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            className={chip}
+            onClick={() => (state.qual?.phase === "running" ? sim?.abortQualification() : sim?.startQualification())}
+            aria-label={state.qual?.phase === "running" ? "Abort the qualification string" : "Start a qualification string"}
+            title={
+              state.qual?.phase === "running"
+                ? "Abort this string"
+                : "Ten rounds on the lane you are standing behind (Q)"
+            }
+            style={state.qual?.phase === "running" ? { borderColor: "rgba(255,181,69,0.55)", color: AMBER } : undefined}
+          >
+            {state.qual?.phase === "running" ? "Abort" : "Qualify"}
+          </button>
           {typeof window !== "undefined" && window.parent !== window && (
             <button
               className={chip}
@@ -537,6 +712,10 @@ export function Overlay({
           </button>
         </div>
       </div>
+
+      {state.qual && <QualStrip qual={state.qual} />}
+
+      {state.qualResult && !help && <QualCard result={state.qualResult} best={state.qualBest} sim={sim} />}
 
       {/* crosshair */}
       <div

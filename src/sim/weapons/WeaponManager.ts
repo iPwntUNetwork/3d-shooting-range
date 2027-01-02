@@ -419,6 +419,9 @@ export class WeaponManager {
       config: cfg,
     });
 
+    // every pellet / projectile of this pull has been resolved
+    this.host.shotResolved?.();
+
     this.emit();
   }
 
